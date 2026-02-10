@@ -22,8 +22,8 @@ LOCATIONS = [
 
 default_args = {
     "owner": "mide", 
-    "retries": 1, 
-    "retry_delay": duration(minutes=300),
+    "retries": 2, 
+    "retry_delay": duration(minutes=1),
     "on_failure_callback": send_notification,
 }
 @dag(
@@ -49,7 +49,7 @@ def weather_pipeline():
         client = OpenWeatherAPI(api_key=api_key)
         return client.fetch_weather_data(location["lat"], location["lon"], logical_date)
 
-    @task
+    @task(trigger_rule="none_failed")
     def transform(raw_json: dict, **context):
         ingested_at = context["logical_date"].strftime("%Y-%m-%dT%H:%M:%SZ")
         logger.info(f"Transforming data ingested at {ingested_at}")
@@ -65,7 +65,7 @@ def weather_pipeline():
             "alerts": transformer.get_alerts_data(),
         }
 
-    @task
+    @task(trigger_rule="none_failed")
     def load(data: dict):
         logger.info("Starting database load...")
         loader = WeatherDatabaseLoader()

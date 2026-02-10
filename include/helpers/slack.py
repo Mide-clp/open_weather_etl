@@ -4,25 +4,36 @@ import urllib
 from slack_sdk.webhook import WebhookClient
 
 
+
+from airflow.models import Variable
+
 def send_notification(context: dict) -> None:
     """
     Send a Slack notification with the specified details.
 
     :param context: context of the DAG
     """
+    
+    # Try fetching from Airflow Variable first, then Environment Variable
+    url = Variable.get("SLACK_WEBHOOK", default_var=os.getenv("SLACK_WEBHOOK"))
+    
+    if not url:
+        print("Error: SLACK_WEBHOOK not found in Variables or Environment.")
+        return
 
-    url = os.getenv("SLACK_WEBHOOK")
-    client = WebhookClient(url)
+    # Strip any potential leading/trailing quotes if they were included in the variable
+    url = url.strip("'\"")
 
     execution_date = context["ts"]
     dag_id = context["dag"].dag_id
     task_id = context["task_instance"].task_id
     title = f"Task {task_id} of DAG {dag_id} has failed"
     message = (
-        context["exception"]
+        str(context["exception"])
         if "exception" in context
         else "Click the button below to check the logs"
     )
+    
     client = WebhookClient(url)
     text = f"{title}: {message}"
 
@@ -32,7 +43,11 @@ def send_notification(context: dict) -> None:
 
     dag_url = f"http://localhost:8080/log?{log_params}"
     message_blocks = get_message_block(dag_id, dag_url, title, message)
-    client.send(text=text, blocks=message_blocks)
+    
+    response = client.send(text=text, blocks=message_blocks)
+    
+    if response.status_code != 200:
+        print(f"Failed to send Slack notification. Status: {response.status_code}, Body: {response.body}")
 
 
 def get_message_block(
